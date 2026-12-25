@@ -19,7 +19,7 @@ const {
   readUpdatePreferences,
   writeUpdatePreferences
 } = require('./lib/update-preferences')
-const { stripElectronFromUserAgent } = require('./lib/user-agent')
+const { removeAppNameFromUserAgent } = require('./lib/user-agent')
 const { isRecentUserGesture } = require('./lib/user-gesture')
 const { readWindowState, writeWindowState } = require('./lib/window-state')
 
@@ -73,7 +73,7 @@ function configureSession (persistentSession) {
     RECOVERY_SCHEME,
     createRecoveryProtocolHandler(__dirname, (error) => console.error('Unable to read a recovery resource:', error))
   )
-  persistentSession.setUserAgent(stripElectronFromUserAgent(persistentSession.getUserAgent()))
+  persistentSession.setUserAgent(removeAppNameFromUserAgent(persistentSession.getUserAgent()))
 
   persistentSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (!webContents || webContents !== mainWindow?.webContents) return false
