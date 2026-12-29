@@ -13,13 +13,17 @@
   <body>
     <main>
       <div class="mark" aria-hidden="true">文</div>
-      <h1>Welcome to WeRead Desktop</h1>
-      <p>A focused desktop window for the official WeRead website. An internet connection is needed to browse your library and read books.</p>
+      <h1 data-text="title">Welcome to WeRead Desktop</h1>
+      <p data-text="intro">A focused desktop window for the official WeRead website. An internet connection is needed to browse your library and read books.</p>
       <div class="actions">
-        <a class="primary" href="https://weread.qq.com/">Continue to WeRead</a>
-        <a href="https://weread.qq.com/" target="_blank" rel="noopener noreferrer">Open official website</a>
+        <a class="primary" href="https://weread.qq.com/" data-text="continue">Continue to WeRead</a>
+        <a href="https://weread.qq.com/" target="_blank" rel="noopener noreferrer" data-text="openInBrowser">Open in browser</a>
       </div>
       <p class="hint" id="connection-status">When your connection is ready, select Continue.</p>
+      <div class="notice">
+        <p data-text="notice">This is a free, open-source desktop shell made by readers. It is unofficial and not affiliated with Tencent or WeRead.</p>
+        <p data-text="accountNotice">WeRead's terms restrict unofficial software, so using it may affect your account. If that concerns you, please use the official app or your browser.</p>
+      </div>
     </main>
     <script src="./renderer.js"></script>
   </body>

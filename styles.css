@@ -31,7 +31,7 @@ main { width: min(480px, 100%); text-align: center; }
 }
 
 h1 { margin: 0 0 12px; font-size: 28px; }
-p { margin: 0; color: #6c6860; line-height: 1.6; }
+p { margin: 0; color: #6c6860; line-height: 1.6; text-wrap: balance; }
 
 .actions {
   display: flex;
@@ -52,8 +52,18 @@ a:hover, a:focus-visible { border-color: #20b875; outline: none; }
 a.primary { border-color: #20b875; background: #20b875; color: white; }
 .hint { font-size: 13px; }
 
+.notice {
+  margin-top: 32px;
+  border-top: 1px solid #ddd8ce;
+  padding-top: 20px;
+  font-size: 13px;
+}
+
+.notice p + p { margin-top: 8px; }
+
 @media (prefers-color-scheme: dark) {
   :root { background: #1c1d1b; color: #f3f1ec; }
   p { color: #aaa69e; }
   a { border-color: #55524c; }
+  .notice { border-color: #3a3835; }
 }

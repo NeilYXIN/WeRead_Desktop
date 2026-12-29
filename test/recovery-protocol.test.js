@@ -22,6 +22,15 @@ test('serves the allowlisted offline resources with strict response headers', as
   }
 })
 
+test('serves the welcome page in the language used by the menus', async () => {
+  let locale = 'zh-CN'
+  const handle = createRecoveryProtocolHandler(rootDirectory, undefined, () => locale)
+  const page = () => handle(new Request('weread-app://recovery/index.html')).text()
+  assert.match(await page(), /<html lang="zh-CN">/)
+  locale = 'en'
+  assert.match(await page(), /<html lang="en">/)
+})
+
 test('keeps visible recovery copy clear of AppImage screenshot error phrases', async () => {
   const screenshotErrorPhrase = /traceback|exception|segmentation fault|fatal|error while loading|glibc|not installed|cannot open display|permission denied|no such file|could not (?:load|find|open|start|initiali)|failed to (?:load|start|open|initiali|create)|cannot (?:load|find|open|execute|configure)|unable to (?:load|find|open|start)|command not found|core dumped|error|failed|failure|could not|cannot|unable to|not found/i
   const visibleCopy = []

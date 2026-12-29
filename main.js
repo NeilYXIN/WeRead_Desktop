@@ -1,6 +1,9 @@
-const { app, BrowserWindow, dialog, Menu, net, protocol, screen, session, shell } = require('electron')
+const { app, BrowserWindow, dialog, Menu, net, protocol, screen, session, shell, systemPreferences } = require('electron')
 
+const { buildMenuTemplate } = require('./lib/app-menu')
 const { HOME_URL, RECOVERY_SCHEME, RECOVERY_URL, RELEASES_URL, SESSION_PARTITION } = require('./lib/constants')
+const { readLanguagePreference, writeLanguagePreference } = require('./lib/language-preference')
+const { DEFAULT_LAST_PAGE, readLastPage, writeLastPage } = require('./lib/last-page')
 const {
   DEFAULT_MENU_PREFERENCES,
   applyMenuBarPreferences,
@@ -12,6 +15,7 @@ const { classifyNavigation, isRecoveryUrl, isTrustedWeReadUrl } = require('./lib
 const { isPermissionAllowed } = require('./lib/permissions')
 const { createRecoveryProtocolHandler } = require('./lib/recovery-protocol')
 const { createSingleFlight } = require('./lib/single-flight')
+const { getStrings } = require('./lib/strings')
 const { checkForUpdates } = require('./lib/update-check')
 const {
   DEFAULT_UPDATE_PREFERENCES,
@@ -19,8 +23,9 @@ const {
   readUpdatePreferences,
   writeUpdatePreferences
 } = require('./lib/update-preferences')
-const { removeAppNameFromUserAgent } = require('./lib/user-agent')
+const { toChromeUserAgent } = require('./lib/user-agent')
 const { isRecentUserGesture } = require('./lib/user-gesture')
+const { hasSeenNotice, markNoticeSeen } = require('./lib/welcome-state')
 const { readWindowState, writeWindowState } = require('./lib/window-state')
 
 app.enableSandbox()
@@ -28,11 +33,22 @@ protocol.registerSchemesAsPrivileged([
   { scheme: RECOVERY_SCHEME, privileges: { secure: true, standard: true } }
 ])
 
+// Set this before any session exists: service and shared workers ignore the session's user agent.
+app.userAgentFallback = toChromeUserAgent(app.userAgentFallback)
+
+if (process.platform === 'darwin') {
+  // Stop macOS from adding its own "Enter Full Screen" item next to ours in the View menu.
+  systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false)
+}
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 let mainWindow = null
 let isQuitting = false
 let updatePreferences = { ...DEFAULT_UPDATE_PREFERENCES }
 let menuPreferences = { ...DEFAULT_MENU_PREFERENCES }
+let languagePreference = 'system'
+let lastPage = { ...DEFAULT_LAST_PAGE }
+let strings = getStrings()
 
 function recoveryFileUrl () {
   return RECOVERY_URL
@@ -47,6 +63,7 @@ const loadRecoveryPage = createSingleFlight(async () => {
   const window = mainWindow
   if (!window || window.isDestroyed() || isRecoveryUrl(window.webContents.getURL(), RECOVERY_URL)) return
 
+  rememberLastPage()
   try {
     await window.loadURL(RECOVERY_URL)
   } catch (error) {
@@ -55,9 +72,19 @@ const loadRecoveryPage = createSingleFlight(async () => {
   }
 })
 
+// Leaving the local welcome page for WeRead, by link or menu, is how the notice is dismissed.
+function dismissNotice () {
+  if (isShowingRecoveryPage()) markNoticeSeen(app.getPath('userData'))
+}
+
+function isShowingRecoveryPage () {
+  return isRecoveryUrl(mainWindow?.webContents.getURL(), RECOVERY_URL)
+}
+
 async function loadWeRead (url = HOME_URL) {
   if (!mainWindow || mainWindow.isDestroyed() || !isTrustedWeReadUrl(url)) return
 
+  dismissNotice()
   try {
     await mainWindow.loadURL(url)
   } catch (error) {
@@ -71,9 +98,12 @@ async function loadWeRead (url = HOME_URL) {
 function configureSession (persistentSession) {
   persistentSession.protocol.handle(
     RECOVERY_SCHEME,
-    createRecoveryProtocolHandler(__dirname, (error) => console.error('Unable to read a recovery resource:', error))
+    createRecoveryProtocolHandler(
+      __dirname,
+      (error) => console.error('Unable to read a recovery resource:', error),
+      () => strings.locale
+    )
   )
-  persistentSession.setUserAgent(removeAppNameFromUserAgent(persistentSession.getUserAgent()))
 
   persistentSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (!webContents || webContents !== mainWindow?.webContents) return false
@@ -111,7 +141,14 @@ function configureNavigation (window) {
     const targetUrl = event.url || legacyUrl
     const classification = classifyNavigation(targetUrl, recoveryFileUrl())
 
-    if (classification === 'internal' || classification === 'localRecovery') return
+    if (classification === 'internal' || classification === 'localRecovery') {
+      if (classification === 'internal' && isShowingRecoveryPage()) {
+        // Continue on the local page returns to the saved page, if there is one.
+        event.preventDefault()
+        void loadStartPage()
+      }
+      return
+    }
 
     event.preventDefault()
     if (classification === 'externalHttps' && isRecentUserGesture(lastUserGestureAt)) {
@@ -184,12 +221,35 @@ function createWindow () {
       ...mainWindow.getNormalBounds(),
       isMaximized: mainWindow.isMaximized()
     })
+    rememberLastPage()
   })
   mainWindow.on('closed', () => {
     mainWindow = null
   })
 
-  void loadWeRead()
+  // The welcome page carries the unofficial-app notice, so show it once before WeRead.
+  void (hasSeenNotice(app.getPath('userData')) ? loadStartPage() : loadRecoveryPage())
+}
+
+async function loadStartPage () {
+  if (!lastPage.url) return loadWeRead()
+
+  let httpResponseCode = 0
+  mainWindow.webContents.once('did-navigate', (_event, _url, code) => { httpResponseCode = code })
+  await loadWeRead(lastPage.url)
+  // The saved page may no longer exist. Wait for it to finish so the loads do not abort each other.
+  // Other errors can be temporary, and going home would replace the saved page.
+  if ([404, 410].includes(httpResponseCode)) await loadWeRead()
+}
+
+function rememberLastPage () {
+  // Keep the earlier page if WeRead never loaded, for example when starting offline.
+  if (!lastPage.reopen || !isTrustedWeReadUrl(mainWindow.webContents.getURL())) return
+  try {
+    lastPage = writeLastPage(app.getPath('userData'), { reopen: true, url: mainWindow.webContents.getURL() })
+  } catch (error) {
+    console.error('Unable to save the last page:', error)
+  }
 }
 
 function navigateBack () {
@@ -216,6 +276,7 @@ function runUpdateCheck (manual) {
     manual,
     net,
     shell,
+    strings,
     userDataPath: app.getPath('userData')
   })
 }
@@ -235,9 +296,9 @@ function saveUpdatePreferences (changes) {
 function showAboutDialog () {
   return dialog.showMessageBox({
     type: 'info',
-    title: `About ${app.name}`,
+    title: strings.about(app.name),
     message: `${app.name} ${app.getVersion()}`,
-    detail: 'An unofficial desktop wrapper for WeRead.'
+    detail: strings.aboutDetail
   })
 }
 
@@ -251,120 +312,70 @@ function saveMenuPreferences (menuItem) {
     // Native checkbox items toggle before their click handler runs.
     menuItem.checked = menuPreferences.autoHideMenuBar
     console.error('Unable to save menu preferences:', error)
-    dialog.showErrorBox('Unable to save menu preference', 'The menu bar setting could not be saved. Please try again.')
+    dialog.showErrorBox(strings.settingSaveErrorTitle, strings.settingSaveErrorMessage)
+  }
+}
+
+function saveReopenLastPage (menuItem) {
+  try {
+    lastPage = writeLastPage(app.getPath('userData'), {
+      reopen: menuItem.checked,
+      url: mainWindow?.webContents.getURL()
+    })
+  } catch (error) {
+    // Native checkbox items toggle before their click handler runs.
+    menuItem.checked = lastPage.reopen
+    console.error('Unable to save the last-page setting:', error)
+    dialog.showErrorBox(strings.settingSaveErrorTitle, strings.settingSaveErrorMessage)
+  }
+}
+
+function saveLanguagePreference (language) {
+  try {
+    languagePreference = writeLanguagePreference(app.getPath('userData'), language)
+    strings = getStrings(app.getPreferredSystemLanguages(), languagePreference)
+  } catch (error) {
+    console.error('Unable to save the language preference:', error)
+    dialog.showErrorBox(strings.settingSaveErrorTitle, strings.settingSaveErrorMessage)
+  }
+  // Rebuilding also restores the selected item if the change could not be saved.
+  installApplicationMenu()
+  if (mainWindow && isRecoveryUrl(mainWindow.webContents.getURL(), recoveryFileUrl())) {
+    mainWindow.webContents.reload()
   }
 }
 
 function installApplicationMenu () {
-  const navigationMenu = {
-    label: 'Navigation',
-    submenu: [
-      { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: () => void loadWeRead() },
-      {
-        label: 'Back',
-        accelerator: process.platform === 'darwin' ? 'Cmd+[' : 'Alt+Left',
-        click: navigateBack
+  const template = buildMenuTemplate({
+    appName: app.name,
+    languagePreference,
+    menuPreferences,
+    reopenLastPage: lastPage.reopen,
+    strings,
+    updatePreferences,
+    actions: {
+      about: () => void showAboutDialog(),
+      back: navigateBack,
+      checkForUpdates: () => void runUpdateCheck(true),
+      forward: navigateForward,
+      home: () => void loadWeRead(),
+      reload: () => mainWindow?.webContents.reload(),
+      retry: () => void (isShowingRecoveryPage() ? loadStartPage() : loadWeRead()),
+      setLanguage: saveLanguagePreference,
+      setUpdateInterval: (interval) => {
+        saveUpdatePreferences({ interval })
+        if (updatePreferences.automaticChecksEnabled) void runUpdateCheck(false)
       },
-      {
-        label: 'Forward',
-        accelerator: process.platform === 'darwin' ? 'Cmd+]' : 'Alt+Right',
-        click: navigateForward
+      toggleAutoHideMenuBar: saveMenuPreferences,
+      toggleAutomaticChecks: (menuItem) => {
+        saveUpdatePreferences({ automaticChecksEnabled: menuItem.checked })
+        if (menuItem.checked) void runUpdateCheck(false)
       },
-      { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => mainWindow?.webContents.reload() },
-      { label: 'Retry WeRead', click: () => void loadWeRead() }
-    ]
-  }
-
-  const helpMenu = {
-    role: 'help',
-    submenu: [
-      { label: 'Check for Updates…', click: () => void runUpdateCheck(true) },
-      {
-        label: 'Automatically Check for Updates',
-        type: 'checkbox',
-        checked: updatePreferences.automaticChecksEnabled,
-        click: (menuItem) => {
-          saveUpdatePreferences({ automaticChecksEnabled: menuItem.checked })
-          if (menuItem.checked) void runUpdateCheck(false)
-        }
-      },
-      {
-        label: 'Automatic Check Frequency',
-        submenu: [
-          ['Daily', 'daily'],
-          ['Weekly', 'weekly'],
-          ['Monthly', 'monthly']
-        ].map(([label, interval]) => ({
-          label,
-          type: 'radio',
-          checked: updatePreferences.interval === interval,
-          click: () => {
-            saveUpdatePreferences({ interval })
-            if (updatePreferences.automaticChecksEnabled) void runUpdateCheck(false)
-          }
-        }))
-      },
-      { label: 'View Releases', click: () => openExternalHttps(RELEASES_URL) },
-      ...(process.platform === 'darwin'
-        ? []
-        : [{ type: 'separator' }, { label: `About ${app.name}`, click: () => void showAboutDialog() }])
-    ]
-  }
-
-  const template = process.platform === 'darwin'
-    ? [
-        {
-          label: app.name,
-          submenu: [
-            { label: `About ${app.name}`, click: () => void showAboutDialog() },
-            { type: 'separator' },
-            { role: 'services' },
-            { type: 'separator' },
-            { role: 'hide' },
-            { role: 'hideOthers' },
-            { role: 'unhide' },
-            { type: 'separator' },
-            { role: 'quit' }
-          ]
-        },
-        { role: 'editMenu' },
-        navigationMenu,
-        { role: 'windowMenu' },
-        helpMenu
-      ]
-    : [
-        { label: 'File', submenu: [{ role: 'quit' }] },
-        { role: 'editMenu' },
-        navigationMenu,
-        {
-          label: 'View',
-          submenu: [
-            { role: 'reload' },
-            { role: 'forceReload' },
-            { role: 'toggleDevTools' },
-            { type: 'separator' },
-            { role: 'resetZoom' },
-            { role: 'zoomIn' },
-            { role: 'zoomOut' },
-            { type: 'separator' },
-            { role: 'togglefullscreen' },
-            ...(supportsMenuBar()
-              ? [
-                  { type: 'separator' },
-                  {
-                    id: 'auto-hide-menu-bar',
-                    label: 'Auto-hide Menu Bar (Alt to Show)',
-                    type: 'checkbox',
-                    checked: menuPreferences.autoHideMenuBar,
-                    accelerator: 'Ctrl+Shift+M',
-                    click: saveMenuPreferences
-                  }
-                ]
-              : [])
-          ]
-        },
-        helpMenu
-      ]
+      toggleReopenLastPage: saveReopenLastPage,
+      toggleFullScreen: () => mainWindow?.setFullScreen(!mainWindow.isFullScreen()),
+      viewReleases: () => openExternalHttps(RELEASES_URL)
+    }
+  })
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
   applyMenuBarPreferences(mainWindow, menuPreferences)
@@ -381,6 +392,9 @@ if (!hasSingleInstanceLock) {
   })
 
   app.whenReady().then(() => {
+    languagePreference = readLanguagePreference(app.getPath('userData'))
+    strings = getStrings(app.getPreferredSystemLanguages(), languagePreference)
+    lastPage = readLastPage(app.getPath('userData'))
     configureSession(session.fromPartition(SESSION_PARTITION))
     updatePreferences = readUpdatePreferences(app.getPath('userData'))
     menuPreferences = readMenuPreferences(app.getPath('userData'))
