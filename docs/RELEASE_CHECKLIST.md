@@ -4,7 +4,7 @@ This project uses the same GitHub Actions workflow for release candidates and pu
 
 ## 1. Prepare the source
 
-- [ ] Confirm `package.json` and `package-lock.json` contain the intended version, currently `1.1.3`.
+- [ ] Confirm `package.json` and `package-lock.json` contain the intended version, currently `1.2.0`.
 - [ ] Review `git status` and the complete diff; do not include generated `release-builds/` or secrets.
 - [ ] Run `npm ci` from a clean dependency state.
 - [ ] Run `npm run check` and confirm all tests pass.
@@ -46,7 +46,10 @@ Run these checks on every platform and architecture available to you. Test the a
 - [ ] The installer/package opens successfully.
 - [ ] QR login succeeds and the session persists after relaunch.
 - [ ] Existing users upgrading from 1.0.4 remain signed in.
-- [ ] Shelf groups, book pages, and the reader open correctly.
+- [ ] First launch shows the welcome page once; **Continue** and **Navigation → Home** both open WeRead, and later launches go straight there.
+- [ ] Shelf groups, book pages, and the reader open correctly. Test this while signed in: groups stop opening if the user agent includes `Electron/`.
+- [ ] **Navigation → Reopen Last Page at Startup** is off by default. When on, quitting on a book reopens it at the next launch, including after an offline start followed by **Continue** or **Retry**; when off, launch opens the home page.
+- [ ] Menus, dialogs, and the welcome page follow the system language (Chinese and English), and **View → Language** switches them immediately and is remembered after a restart.
 - [ ] Text selection/copy, notes, fullscreen, and file upload still work.
 - [ ] Back, Forward, Home, Reload, and Retry behave correctly.
 - [ ] A second launch restores and focuses the existing window.
@@ -59,6 +62,7 @@ Run these checks on every platform and architecture available to you. Test the a
 - [ ] Automatic check failures are silent; manual failures are explained.
 - [ ] Linux/Windows: the menu bar is visible by default; **View → Auto-hide Menu Bar (Alt to Show)** hides it immediately; **Alt** reveals it temporarily and **Ctrl+Shift+M** restores it permanently.
 - [ ] Both menu bar choices survive restarting; changing update-check settings does not reset a hidden menu bar; navigation, zoom, and fullscreen still work.
+- [ ] macOS: **View** offers Actual Size, Zoom In, Zoom Out, and full screen, and their shortcuts work. Only one full-screen item appears.
 - [ ] macOS retains the native system menu and does not offer the window-menu auto-hide option.
 - [ ] For the menu bar change, the original reporter or another Cinnamon user has tested the candidate AppImage and confirmed the result. Record the workflow commit, desktop/session details, screenshots, and feedback using the [candidate test guide](MENU_BAR_TESTING_zh_CN.md) before publishing.
 
@@ -78,11 +82,11 @@ Only proceed after the release-candidate workflow and available smoke tests pass
 git switch main
 git pull --ff-only
 git status --short
-git tag -a v1.1.3 -m "WeRead Desktop v1.1.3"
-git push origin v1.1.3
+git tag -a v1.2.0 -m "WeRead Desktop v1.2.0"
+git push origin v1.2.0
 ```
 
-Replace `1.1.3` if the version in `package.json` changes. Do not reuse or move a published version tag; fix the problem and create a new patch version instead.
+Replace `1.2.0` if the version in `package.json` changes. Do not reuse or move a published version tag; fix the problem and create a new patch version instead.
 
 The tag-triggered **Release** workflow verifies that the tag equals `v${package.version}`, rebuilds all artifacts from the tagged commit, and publishes a GitHub Release with generated notes.
 

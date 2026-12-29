@@ -11,14 +11,18 @@ WeRead Desktop App (Unofficial) / 微信读书网页版桌面客户端（非官�
 WeRead Desktop is a small Electron wrapper for the official [WeRead website](https://weread.qq.com/). It provides a focused desktop window on macOS, Windows, and Linux while leaving reading, account, and library functionality to WeRead itself.
 
 > This project is not affiliated with or endorsed by Tencent or WeRead. Login and reading data remain in the dedicated Chromium website session and are not read by this project.
+>
+> **Account notice:** WeRead's user agreement restricts unofficial software, and in December 2026 some accounts were temporarily limited for using unofficial software. We are not aware of any reports involving this app, but using it may affect your account. If that concerns you, please use the official app or your browser.
 
 ## Features
 
 - Supports macOS (Intel and Apple Silicon), Windows 10 or later, and Linux.
 - Keeps the existing login session and restores the previous window position and size.
-- Provides native Home, Back, Forward, Reload, Retry, About, and update-check commands.
+- Can reopen the page you had open when you last closed the app: **Navigation → Reopen Last Page at Startup**, off by default.
+- Provides native Home, Back, Forward, Reload, Retry, zoom, full-screen, About, and update-check commands.
+- Shows menus, dialogs, and the welcome page in Chinese or English. It follows your system language unless you choose one in **View → Language / 语言**.
 - On Linux and Windows, optionally auto-hides the menu bar and remembers the choice. Use **View → Auto-hide Menu Bar (Alt to Show)** or **Ctrl+Shift+M** to toggle; press **Alt** to reveal it temporarily. The menu bar stays visible by default. macOS retains its system menu.
-- Shows a local recovery page when WeRead is offline or the renderer fails.
+- Shows a local welcome page on first launch, and again when WeRead is offline or the renderer fails.
 - Keeps `https://weread.qq.com` inside the app and opens other user-initiated HTTPS links in the default browser.
 - Runs remote content with Electron sandboxing, context isolation, no Node.js integration, and no preload bridge.
 - Requests no camera, microphone, location, notification, device, or filesystem permissions.
@@ -26,6 +30,16 @@ WeRead Desktop is a small Electron wrapper for the official [WeRead website](htt
 - Contains no telemetry, advertising, injected webpage scripts, or native WeRead API integration.
 
 ## What's new
+
+### v1.2.0
+
+- Updated the app icon with a "桌面壳" (desktop shell) label so it is easier to tell apart from the official app.
+- Added Chinese menus, dialogs, and welcome page. The language follows your system, or you can choose it in **View → Language / 语言**.
+- Added a View menu on macOS with zoom and full-screen commands. Zoom In also accepts the = key without Shift on every platform.
+- Added an optional setting to reopen the last page at startup, off by default.
+- Added a one-time welcome page explaining that the app is unofficial and may affect your account. WeRead is not contacted until you continue.
+- Removed the WeRead name from the browser identifier sent to websites, so the app does not present itself as official software.
+- Updated Electron from 44.7.2 to 45.8.2 and fixed known vulnerabilities in the build tools.
 
 ### v1.1.3
 
@@ -124,7 +138,7 @@ GitHub Actions is the recommended way to create all three platforms. Run the **R
 
 Only the exact `https://weread.qq.com` origin can navigate inside the application. Other HTTPS links open in the system browser after a user action; HTTP, credential-bearing, malformed, local-file, JavaScript, and custom-scheme URLs are blocked. Web permissions are denied except for fullscreen and sanitized clipboard writes from the WeRead main frame.
 
-The legacy session partition name is intentionally retained so existing users remain signed in. Application-owned state files contain only window geometry, menu bar preferences, update-check timestamps, and update-check preferences. Electron cookie encryption is disabled to avoid macOS Keychain prompts; website session data remains in Chromium's local profile under the operating-system user account.
+The legacy session partition name is intentionally retained so existing users remain signed in. Application-owned state files contain only window geometry, menu bar preferences, update-check timestamps, update-check preferences, the language choice, whether the welcome notice has been seen, and whether to reopen the last page. The address of the last page is saved only while that setting is on, without its query string, and is erased when you turn it off. Electron cookie encryption is disabled to avoid macOS Keychain prompts; website session data remains in Chromium's local profile under the operating-system user account.
 
 ## Contributors and thanks
 

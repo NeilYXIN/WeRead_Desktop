@@ -8,6 +8,7 @@ const { app, BrowserWindow, Menu } = require('electron')
 
 const { RECOVERY_URL } = require('../lib/constants')
 const { readMenuPreferences } = require('../lib/menu-bar')
+const { NOTICE_VERSION } = require('../lib/welcome-state')
 const packageMetadata = require('../package.json')
 
 assert.equal(process.versions.electron, packageMetadata.devDependencies.electron,
@@ -26,6 +27,9 @@ fs.writeFileSync(path.join(profile, 'update-preferences.json'), JSON.stringify({
   automaticChecksEnabled: false,
   interval: 'monthly'
 }))
+// The first phase covers the welcome page of a new profile. The others try WeRead
+// first, so they also cover falling back to the same page when it is unreachable.
+if (phase !== 'default') writeWelcomeState()
 app.setPath('userData', profile)
 app.setPath('sessionData', profile)
 // Exercise the local recovery screen without contacting WeRead or GitHub.
@@ -34,6 +38,10 @@ app.commandLine.appendSwitch('disable-background-networking')
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
 
 require('../main')
+
+function writeWelcomeState () {
+  fs.writeFileSync(path.join(profile, 'welcome-state.json'), JSON.stringify({ seenNoticeVersion: NOTICE_VERSION }))
+}
 
 async function waitFor (predicate, description) {
   const deadline = Date.now() + 15000
@@ -77,9 +85,7 @@ async function expectMode (window, hidden) {
 
 function changeUpdateFrequency (window) {
   // This existing action rebuilds the entire application menu.
-  const help = Menu.getApplicationMenu().items.find((item) => item.role === 'help')
-  const frequency = help.submenu.items.find((item) => item.label === 'Automatic Check Frequency')
-  frequency.submenu.items.find((item) => item.label === 'Weekly').click({}, window, window.webContents)
+  Menu.getApplicationMenu().getMenuItemById('update-frequency-weekly').click({}, window, window.webContents)
   assert.equal(JSON.parse(fs.readFileSync(path.join(profile, 'update-preferences.json'))).interval, 'weekly')
 }
 
@@ -88,6 +94,10 @@ app.whenReady().then(async () => {
   assert.ok(window, 'The real main.js must create a window')
   await waitFor(() => window.isVisible() && window.webContents.getURL() === RECOVERY_URL &&
     !window.webContents.isLoading(), 'recovery window ready')
+  for (const userAgent of [app.userAgentFallback, window.webContents.getUserAgent()]) {
+    assert.match(userAgent, /Chrome\//)
+    assert.doesNotMatch(userAgent, /WeRead|Electron/i)
+  }
 
   if (phase === 'mac') {
     assert.ok(Menu.getApplicationMenu())
